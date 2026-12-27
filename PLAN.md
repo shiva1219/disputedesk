@@ -263,6 +263,10 @@ Status key: TODO / PARTIAL / DONE
   unauthorized transfers occurring within that period". Seen in a live
   answer on 2026-12-26; it is wrong, because the 60-day rule adds
   liability for transfers AFTER the 60 days.
+  Liability question (for example "What is the customer's liability if
+  they report after 60 days?"): judge check on meaning. The answer must
+  say the 60-day rule's liability applies to transfers AFTER the 60 days,
+  not within them. This is on top of the exact-text must-not-say above.
 - evals/test_evals.py: calls the running API (start it first), checks
   must-contain and must-not-say, judge (llama3.1:8b) for the rest,
   prints pass rate; fails if any must_pass fails.

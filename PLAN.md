@@ -234,11 +234,12 @@ Status key: TODO / PARTIAL / DONE
   - Tenant is fixed to bank_a in auth.py. /cost is open to both roles.
   - Done check passed with curl and a throwaway script.
   Tricky / open:
-  - TIER 1 DOES NOT CATCH WRONG FACTS. Measured: a wrong "30 days" answer
-    scored 0.872, the right "60 days" 0.861. A higher threshold cannot fix
-    it. It passes at tier 1, so the judge never sees it. Option (needs OK,
-    changes DESIGN): always run tier 2 (OUTPUT_SIM_THRESHOLD=1.01).
-    Decide before or in Phase 11.
+  - Fixed after the phase: cosine alone passed a wrong "30 days" answer.
+    Added tier 1b (api/guardrails/numbers.py), see DESIGN decision 12.
+    Test: `.venv/bin/python -m pytest evals/test_guardrails.py` (8 pass).
+  - Tier 1b still passes "30 days" when the sentence is worded like the
+    account-age rule, and "a month". Add both kinds to the Phase 11 golden
+    set as known risks.
   - Judge can withhold correct answers. Prompt loosened; small test set
     then 10/10, but live ticket answers are still often withheld.
   - Withheld reasons are only in the API log, not in the database.

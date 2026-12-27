@@ -1,17 +1,20 @@
-"""Output guardrails, two tiers. Anything that goes wrong withholds the answer.
+"""Output guardrails. Anything that goes wrong withholds the answer.
 
 Tier 1: cosine similarity of the answer against the retrieved policy chunks.
-Tier 2: below the threshold, the judge model checks the answer against all the
+Tier 1b: if tier 1 passes, every number, amount and date in the answer must be
+in a tool result, the ticket, or the policy chunk closest to its sentence.
+Tier 2: if tier 1 or 1b fails, the judge model checks the answer against all the
 evidence (policy chunks, ticket, tool results).
 """
 
 import json
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
+from api.guardrails import numbers
 from api.guardrails.input import mask_cards
 from api.models.interface import chat
 
@@ -35,6 +38,7 @@ class Checked:
     tier: int  # which tier decided
     similarity: float | None = None
     problem: str = ""
+    unmatched: list = field(default_factory=list)  # tier 1b findings
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
@@ -56,9 +60,29 @@ def cosine(a, b):
 
 
 def policy_chunks(evidence):
-    """The policy text among the evidence."""
-    return [hit["text"] for item in evidence if item["source"] == "search_policy"
+    """The policy chunks among the evidence."""
+    return [hit for item in evidence if item["source"] == "search_policy"
             for hit in item["data"].get("results", [])]
+
+
+def check_numbers(answer, chunks, vectors, evidence):
+    """Facts in the answer that the evidence does not contain (tier 1b).
+
+    A chunk supports only the sentences it is closest to: the corpus has other
+    rules with other numbers (30 days after account opening, for one), and those
+    must not support a wrong reporting deadline. Titles of all retrieved chunks
+    count, so citations are not flagged.
+    """
+    always = numbers.tool_facts(evidence)
+    for chunk in chunks:
+        always |= numbers.facts(f"{chunk.get('source', '')} {chunk.get('heading', '')}")
+    sentences = numbers.sentences_with_facts(answer)
+    missing = []
+    for sentence, vector in zip(sentences, embed(sentences) if sentences else []):
+        closest = max(range(len(chunks)), key=lambda i: cosine(vector, vectors[i]))
+        supported = always | numbers.facts(chunks[closest]["text"])
+        missing += [numbers.describe(f) for f in numbers.unmatched(sentence, supported)]
+    return missing
 
 
 def check_output(answer, evidence):
@@ -67,10 +91,13 @@ def check_output(answer, evidence):
     try:
         chunks = policy_chunks(evidence)
         if answer.strip() and chunks:
-            first, *rest = embed([answer, *chunks])
+            first, *rest = embed([answer, *(c["text"] for c in chunks)])
             checked.similarity = max(cosine(first, other) for other in rest)
             checked.passed = checked.similarity >= float(
                 os.environ.get("OUTPUT_SIM_THRESHOLD", 0.75))
+        if checked.passed:
+            checked.unmatched = check_numbers(answer, chunks, rest, evidence)
+            checked.passed = not checked.unmatched
         if answer.strip() and not checked.passed:
             checked.tier = 2
             judge(checked, answer, evidence)

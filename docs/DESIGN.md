@@ -82,10 +82,26 @@ Console → API (auth header) → input guardrails → agent core loop
 11. **Input guardrails.** Plain code first: mask card numbers, length limit,
     domain topic allowlist. Dispute words ("stole", "drained") count as
     normal. Small classifier optional later.
-12. **Output guardrails.** Two tiers. Tier 1: cosine similarity of the answer
-    against retrieved chunks, threshold starts at 0.75, tuned with evals.
-    Tier 2: LLM check only when tier 1 is below threshold. Always mask full
-    card numbers in plain code.
+12. **Output guardrails.** Tier 1: cosine similarity of the answer against
+    retrieved chunks, threshold starts at 0.75, tuned with evals. Tier 1b:
+    a plain-code check of numbers, days, amounts, dates and ids, run when
+    tier 1 passes. Tier 2: LLM check when tier 1 or 1b fails. Always mask
+    full card numbers in plain code.
+    - **Why tier 1b** (added 2026-12-26): cosine measures topic, not facts.
+      A wrong "30 days" answer scored 0.872 and the right "60 days" 0.861, so
+      no threshold can separate them, and the judge never saw the wrong one.
+    - **Rule:** each number must be in a tool result or the ticket, or in the
+      policy chunk closest to its sentence. "Any retrieved chunk" is not
+      enough: other rules say "30 days" (account opened less than 30 days),
+      and those chunks are retrieved for the reporting-deadline question.
+      Compared by type: "30 days" is not "30 business days" or a date.
+      Model-written fields (reason, body) are not evidence.
+    - A mismatch does not block. It sends the answer to the judge, so a false
+      alarm costs time, not an answer.
+    - **Not always running tier 2** (threshold above 1): every answer would
+      need the judge, which is slow and withholds some correct answers.
+    - **Limits:** a number borrowed from a closely worded other rule passes,
+      as does a right number on the wrong rule, or "a month".
 
 ## Tools
 | Tool | Approval |

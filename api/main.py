@@ -77,8 +77,8 @@ async def guard(result):
     result.answer = checked.answer
     if not checked.passed:
         result.needs_review = True
-        log.warning("answer withheld (tier %s, similarity %s): %s",
-                    checked.tier, checked.similarity, checked.problem)
+        log.warning("answer withheld (tier %s, similarity %s, unmatched %s): %s",
+                    checked.tier, checked.similarity, checked.unmatched, checked.problem)
     return checked
 
 

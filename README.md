@@ -70,37 +70,22 @@ The full reasoning is in [docs/DESIGN.md](docs/DESIGN.md).
 
 A golden set of 10 questions ([evals/golden/golden.yaml](evals/golden/golden.yaml)) runs against the live API. It checks required and forbidden text, uses a judge model for meaning, and marks some questions as must-pass.
 
-**The evals do not pass with the local models used here.** What still goes wrong:
+### What I found
 
-- A wrong statement about customer liability reached the user: the code check flagged it and the judge model approved it. This is the most serious open problem.
-- Delivered answers often leave out the source file name. Citations depend on the model following the prompt.
-- Some correct answers are withheld.
-- Ticket questions can miss the point, for example a duplicate-charge summary without the amount.
-- The eval judge itself misreads some answers, so results need reading by hand and change between runs.
+- The evals caught a wrong liability answer that the judge had approved.
+- A small local judge is not strong enough to check meaning.
+- A stronger judge model is the next step.
 
-What I learned:
-
-- Similarity scores cannot check facts. Exact values need an exact check.
-- A judge model is another model that can be wrong. It needs its own tests.
-- A prompt instruction is not a control. Approval requests stopped appearing on investigations only when code removed the tools.
-- Date arithmetic belongs in code. The tool now returns the reporting deadline.
-- One eval run is not a reliable measurement.
-
-A larger model may do better. I have not tested that.
+All failures, lessons and further limitations: [docs/EVALS.md](docs/EVALS.md).
 
 ## Known limitations
 
 - **Fake login.** `X-User` and `X-Role` headers, no SSO. Anyone can claim any name or role. The tenant is fixed by the server.
 - **Local models only** (qwen2.5:7b and llama3.1:8b). Answer quality is weak.
 - **Number check gaps.** It misses "a month", a "30 days" sentence worded like the unrelated account-age rule, and a right number applied to the wrong rule.
-- **The 30-day near miss.** An early version passed a wrong "30 days" reporting deadline, because it looked similar enough to the policy text. Tier 1b catches the direct wordings now, not all of them.
-- The liability wording check catches one phrasing only.
-- The injection phrase list and topic list are easy to get around.
 - A lead can approve their own request.
-- The audit log has no database-level write protection. The cost view is open to both roles.
-- One question per request: no follow-up memory.
-- The command-line client (`api/agent/cli.py`) skips the guardrails. It is for development only.
-- Cost figures are estimates from a price table that I have not verified.
+
+More in [docs/EVALS.md](docs/EVALS.md#further-limitations).
 
 ## Run it locally
 

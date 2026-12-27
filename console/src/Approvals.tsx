@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request, type Approval, type Summary, type User } from "./api";
-import { Badges, useGet } from "./common";
+import { Answer, Badges, useGet } from "./common";
 
 type Done = Summary & { id: number; answer: string };
 
@@ -59,7 +59,7 @@ export default function Approvals({ user }: { user: User }) {
       {done.map((d) => (
         <article key={d.id}>
           <p className="question">Result of #{d.id}</p>
-          <p className="answer">{d.answer}</p>
+          <Answer text={d.answer} />
           <Badges {...d} />
         </article>
       ))}

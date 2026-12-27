@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { chat, type Allow, type Summary, type User } from "./api";
-import { Badges } from "./common";
+import { Answer, Badges } from "./common";
 
 type Turn = { question: string; steps: string[]; answer: string; summary?: Summary; error?: string };
 
@@ -53,7 +53,7 @@ export default function Chat({ user, onDone }: { user: User; onDone: () => void 
         <article key={i}>
           <p className="question">{turn.question}</p>
           {turn.steps.length > 0 && <p className="hint">{turn.steps.join(" → ")}</p>}
-          {turn.answer && <p className="answer">{turn.answer}</p>}
+          {turn.answer && <Answer text={turn.answer} />}
           {turn.error && <p className="error">{turn.error}</p>}
           {turn.summary && <Badges {...turn.summary} />}
         </article>

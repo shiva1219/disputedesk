@@ -1,5 +1,5 @@
 import type { Conversation, User } from "./api";
-import { Badges, useGet } from "./common";
+import { Answer, Badges, useGet } from "./common";
 
 export default function MyRequests({ user, refresh }: { user: User; refresh: number }) {
   // `refresh` changes after each chat, so the list reloads at once.
@@ -17,7 +17,7 @@ export default function MyRequests({ user, refresh }: { user: User; refresh: num
             {c.decided_by && ` by ${c.decided_by}`}
           </p>
           {c.decision !== "pending" && (
-            <p className="answer">{c.answer || "No checked answer yet."}</p>
+            <Answer text={c.answer || "No checked answer yet."} />
           )}
           <Badges {...c} />
         </article>

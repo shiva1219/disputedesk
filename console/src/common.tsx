@@ -11,6 +11,14 @@ export function Badges({ status, needs_review, security_event }: Flags & { statu
   );
 }
 
+/** Answer text with **bold** shown. Line breaks come from the .answer style.
+ * Built from React elements, so any HTML the model writes stays plain text. */
+export function Answer({ text }: { text: string }) {
+  // Splitting on a captured group puts the bold text at the odd positions.
+  const parts = text.split(/\*\*([^*\n]+)\*\*/);
+  return <p className="answer">{parts.map((p, i) => (i % 2 ? <strong key={i}>{p}</strong> : p))}</p>;
+}
+
 /** GET a path, again every few seconds if `every` is set. */
 export function useGet<T>(user: User, path: string, every?: number) {
   const [data, setData] = useState<T | null>(null);

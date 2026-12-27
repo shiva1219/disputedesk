@@ -41,8 +41,13 @@ CREATE TABLE IF NOT EXISTS transactions (
     posted_at timestamptz NOT NULL,
     merchant  text NOT NULL,
     amount    numeric(12, 2) NOT NULL,
-    currency  text NOT NULL DEFAULT 'USD'
+    currency  text NOT NULL DEFAULT 'USD',
+    -- Date of the statement that shows this charge. NULL = not on one yet.
+    -- The Reg E 60-day clock starts here, not at posted_at.
+    statement_date date
 );
+-- For databases created before this column existed.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS statement_date date;
 
 -- A ticket (T-1001 ...) or a dispute case opened from one.
 CREATE TABLE IF NOT EXISTS cases (

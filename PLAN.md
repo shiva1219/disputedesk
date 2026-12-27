@@ -61,12 +61,24 @@ Status key: TODO / PARTIAL / DONE
   - cases holds both tickets and disputes (kind column).
   - approvals and audit_log have no DB-level write protection.
 
-## Phase 3 — Synthetic data  [TODO]
+## Phase 3 — Synthetic data  [DONE]
 - db/seed.py: about 20 customers, 30 cards, 500 transactions, 10 open
   tickets (T-1001 to T-1010). Edge cases: frozen card, card from another
   bank, charge older than 60 days, duplicate charge.
 - Done check: row counts printed; reruns cleanly.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built db/seed.py (20 customers, 30 cards,
+  500 transactions, 10 tickets; tenants bank_a = ours, bank_b = other).
+  Added transactions.statement_date (schema.sql): the Reg E 60-day clock
+  starts at the statement, not the charge. Why: fixed random seed and
+  dates counted from today, so edge cases stay true on any run.
+  Edge tickets: T-1001 normal, T-1002 frozen card, T-1003 duplicate
+  charge, T-1004 statement over 60 days old, T-1005 card from bank_b.
+  Tricky / open:
+  - statement_date is month-end of the charge; NULL = not on a statement
+    yet, so the 60-day clock has not started. Phase 7 get_transactions
+    must return it.
+  - T-1005 is bad on purpose: our ticket and customer, bank_b card.
+  - Rerunning seed.py wipes customers, cards, transactions and cases.
 
 ## Phase 4 — Ingestion  [TODO]
 - ingestion/ingest.py: read the 4 PDFs, strip browser junk (menus,

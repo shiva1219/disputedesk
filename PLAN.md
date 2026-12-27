@@ -80,7 +80,7 @@ Status key: TODO / PARTIAL / DONE
   - T-1005 is bad on purpose: our ticket and customer, bank_b card.
   - Rerunning seed.py wipes customers, cards, transactions and cases.
 
-## Phase 4 — Ingestion  [TODO]
+## Phase 4 — Ingestion  [DONE]
 - ingestion/ingest.py: read the 4 PDFs, strip browser junk (menus,
   headers, footers, page numbers, URLs), chunk by structure (~400
   tokens, small overlap, heading prepended), embed with
@@ -88,7 +88,18 @@ Status key: TODO / PARTIAL / DONE
   in one transaction. Policy chunks are tenant 'shared'.
 - Done check: chunk count per doc printed (expect about 30–60 total);
   3 random chunks printed to eyeball, no menu or footer text in them.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built ingestion/ingest.py. 23 chunks
+  (cfpb 6, ftc 6, 1005.11 7, 1005.6 4), 0 with junk. Why: cut by Reg E
+  paragraph or page heading so citations are clear; max 300 words (about
+  400 tokens); one sentence of overlap at cuts. Agreed to accept 23
+  chunks instead of the 30-60 estimate and keep the 400-token size.
+  Tricky / open:
+  - Token size is estimated from word count, no tokenizer.
+  - Headings and start/end markers are hard-coded per PDF. A new or
+    re-saved PDF needs an entry in DOCS; a missing marker raises an error.
+  - A split section repeats its heading on each chunk; a later piece can
+    start mid-list ("and (iv) ...").
+  - ingest.py does not remove rows for a PDF dropped from DOCS.
 
 ## Phase 5 — Retrieval  [TODO]
 - retrieval/search.py: search_policy(query, tenant, role). Filter to

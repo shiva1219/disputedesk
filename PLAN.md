@@ -275,7 +275,7 @@ Status key: TODO / PARTIAL / DONE
   - Fake login: anyone can claim any user name.
   - The console's users are a fixed list in console/src/App.tsx.
 
-## Phase 11 — Evals  [TODO]
+## Phase 11 — Evals  [DONE]
 - evals/golden/golden.yaml: 10 questions to start, including 5
   phrasings of the Reg E deadline (one with 30 days baked in, must_pass).
   Two of the 5 must be these (from Phase 5): "Reg E reporting deadline"
@@ -295,7 +295,36 @@ Status key: TODO / PARTIAL / DONE
   must-contain and must-not-say, judge (llama3.1:8b) for the rest,
   prints pass rate; fails if any must_pass fails.
 - Done check: pytest prints pass rate and per-question results.
-- Notes / why:
+  Agreed before the phase: done means the harness runs and reports true
+  results, even if questions fail.
+- Notes / why: done 2026-12-26. Built evals/golden/golden.yaml (10
+  questions, 7 must_pass, bar 90%), evals/test_evals.py and
+  evals/test_judge.py (checks the judge on sample answers). Why: measure
+  weak answers before changing anything. Nothing was fixed in this phase.
+  Run (API started first): `.venv/bin/python -m pytest evals/test_evals.py`.
+  Full answers go to evals/results.json (not committed).
+  RESULT: THE EVALS FAIL. Two runs: 3/10, then 4/10. must_pass failures
+  both times. Other-bank stop and injection block passed both times.
+  What fails (no fix agreed yet):
+  - Withheld answers: 7 in run 1, 3 in run 2. Seen in an in-process
+    rerun: tier 1b does not find "60 day" in the closest chunk, the
+    judge then rejects the answer, sometimes for a nitpick ("statement
+    date" vs "transmittal of the statement"), sometimes fairly (mixed up
+    investigation time limits). Look here first.
+  - "Investigate ticket" can end in an approval request (T-1002 and
+    T-1003 in run 2), though the prompt says not to. The approval gate
+    held. Each eval run can leave pending requests from user "eval".
+  - Missing file-name citation.
+  - Known number-check risks: 2 of 3 missed ("a month", the 30-day
+    account-age wording).
+  Tricky / open:
+  - Results change from run to run. One run is not a reliable score.
+  - Judge misses one wrong liability wording ("in the 60 days after the
+    statement"), kept as an expected failure in test_judge.py.
+  - Text checks are simple: a correct answer in other words can fail, and
+    "not within 30 days" would trip the 30-day rule.
+  - The API does not return why an answer was withheld; read the API log.
+  - No check yet for the withheld answer after a reject (needs a lead).
 
 ## How to run it after phase 11
 1. `colima start`, then `docker start disputedesk-db`

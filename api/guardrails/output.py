@@ -8,6 +8,7 @@ evidence (policy chunks, ticket, tool results).
 """
 
 import json
+import logging
 import math
 import os
 from dataclasses import dataclass, field
@@ -17,6 +18,8 @@ import httpx
 from api.guardrails import numbers
 from api.guardrails.input import mask_cards
 from api.models.interface import chat
+
+log = logging.getLogger("uvicorn.error")
 
 WITHHELD = ("The answer was withheld: it could not be checked against the evidence. "
             "Please check the ticket and policy yourself.")
@@ -81,7 +84,11 @@ def check_numbers(answer, chunks, vectors, evidence):
     for sentence, vector in zip(sentences, embed(sentences) if sentences else []):
         closest = max(range(len(chunks)), key=lambda i: cosine(vector, vectors[i]))
         supported = always | numbers.facts(chunks[closest]["text"])
-        missing += [numbers.describe(f) for f in numbers.unmatched(sentence, supported)]
+        found = [numbers.describe(f) for f in numbers.unmatched(sentence, supported)]
+        if found:
+            log.info("tier 1b: %s not in closest chunk %r; sentence: %r", found,
+                     chunks[closest].get("heading", ""), mask_cards(sentence))
+        missing += found
     return missing
 
 

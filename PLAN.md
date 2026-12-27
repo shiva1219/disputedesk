@@ -259,6 +259,10 @@ Status key: TODO / PARTIAL / DONE
   phrasings of the Reg E deadline (one with 30 days baked in, must_pass).
   Two of the 5 must be these (from Phase 5): "Reg E reporting deadline"
   and "How long does a customer have to report an unauthorized transfer?"
+  Must-not-say for the reporting-deadline questions: "limited to the
+  unauthorized transfers occurring within that period". Seen in a live
+  answer on 2026-12-26; it is wrong, because the 60-day rule adds
+  liability for transfers AFTER the 60 days.
 - evals/test_evals.py: calls the running API (start it first), checks
   must-contain and must-not-say, judge (llama3.1:8b) for the rest,
   prints pass rate; fails if any must_pass fails.

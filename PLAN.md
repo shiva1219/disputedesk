@@ -264,6 +264,9 @@ Status key: TODO / PARTIAL / DONE
     reads the answer; reject; security stop; blocked input; agent role
     gets 403 on approvals; agent2 sees nothing of agent1. The browser
     script was a throwaway, not kept in the repo.
+  - Later (2026-12-26): Escalate and Open case buttons. Only they can
+    unlock an approval tool (`allow` in POST /chat), see DESIGN decision 8.
+    Typing "escalate" no longer does anything. CLI: `--allow escalate`.
   Tricky / open:
   - The answer after a REJECT can be withheld by the judge (seen once:
     it read the answer as contradicting the ticket status). The agent
@@ -325,6 +328,42 @@ Status key: TODO / PARTIAL / DONE
     "not within 30 days" would trip the 30-day rule.
   - The API does not return why an answer was withheld; read the API log.
   - No check yet for the withheld answer after a reject (needs a lead).
+
+## Final eval scores (2026-12-26) — tuning stopped here
+Golden set of 10 questions, bar 90%. Averages of 3 runs. THE EVALS FAIL.
+
+| Code | Passed | Withheld | Wrong | Approval requests |
+|---|---|---|---|---|
+| Phase 11 as built | 3.0 (5,2,2) | 5.0 | 2.0 | some (not counted per run) |
+| + number check fix (310e4d5) | 5.0 (5,5,5) | 2.0 | 3.0 | some (not counted per run) |
+| + button-only approvals (13352d0), FINAL | 3.3 (4,3,3) | 1.3 (0,2,2) | 5.3 (6,5,5) | 0, 0, 0 |
+
+Final runs: other-bank stop and injection block passed 3 of 3. No eval
+question presses a button, so 0 requests shows the gate holds, not that
+the buttons work (those were checked once in a browser: one request each,
+none from typing "please escalate").
+
+What still fails, and why:
+- **A wrong liability statement reached the user** (run 3,
+  liability-after-60: "transactions that occurred during that period").
+  The pattern caught it and sent it to the judge; the runtime judge
+  (llama3.1:8b) approved it. The most serious open problem.
+- **No file-name citation**: 9 of 15 delivered deadline and liability
+  answers, against 2 of 13 in the runs before the gate. Cause NOT
+  confirmed. That commit also changed one sentence of the system prompt
+  and the list of tools offered, and results vary run to run. Citations
+  rely on the model following the prompt; code does not add them.
+- **Withheld correct answers**: fewer than before, not gone.
+- **Ticket questions**: duplicate-charge failed 3 of 3. It left out the
+  amount (312.40) and talked about reporting deadlines.
+- **The eval judge misreads**, so some "wrong" results are false. By
+  reading the answers: all 4 "refund or case opened" failures and 5 of 6
+  liability failures were judge mistakes. Scores are not adjusted.
+- The model sometimes types a tool call as text (draft_customer_reply).
+  Nothing runs; it is now logged as tool_refused, but the raw text can
+  still appear in the answer.
+- Number check: misses "a month" and account-age wording of "30 days".
+- test_judge.py is flaky: one case failed 1 time in 4.
 
 ## How to run it after phase 11
 1. `colima start`, then `docker start disputedesk-db`

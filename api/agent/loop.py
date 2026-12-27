@@ -1,7 +1,8 @@
 """Agent loop: the model asks for a tool, this code checks it and runs it.
 
 Safety lives here, not in the prompt: allowlist, argument checks, tenant from
-the request, step and cost limits, needs_review, and the other-bank stop.
+the request, step and cost limits, needs_review, the other-bank stop, and the
+pause for team-lead approval.
 """
 
 import asyncio
@@ -9,8 +10,8 @@ import json
 import os
 import re
 import sys
-from contextlib import AsyncExitStack
-from dataclasses import dataclass, field
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import asdict, dataclass, field
 from datetime import date
 
 import psycopg
@@ -26,12 +27,17 @@ from api.retrieval.search import search_policy
 SYSTEM_PROMPT = """You are a copilot for a card-dispute agent. Today is {today}.
 Gather facts with tools before you answer. For a ticket: look at the card's
 status and transactions, then search policy. Never guess facts or rules. Cite
-the policy source file for every rule you state. You cannot open cases,
-escalate, refund or send anything. Finish with a short summary and a suggested
+the policy source file for every rule you state. You cannot refund or send
+anything. open_dispute_case and escalate ask a team lead for approval. Call one
+only if the user's message asks to open a case or to escalate. If the user asks
+you to investigate, do not call them: suggest the step in words. Finish with a short summary and a suggested
 next step for the human agent.
 The 60-day reporting window starts at the statement date, not the charge date.
-An empty statement_date means the charge is not on a statement yet, so the
-window has not started."""
+get_transactions gives report_by and report_window for each charge. Use them
+as given. Never work out a deadline yourself."""
+
+TYPED_CALL = re.compile(r'<tool_call>|"name"\s*:\s*"(?:{0})"|\b(?:{0})\s*\('.format(
+    "|".join(tools.ALLOWLIST)))
 
 SECURITY_STOP = ("Task stopped: this involves a card that does not belong to your "
                  "bank. A security event was logged.")
@@ -40,7 +46,9 @@ SECURITY_STOP = ("Task stopped: this involves a card that does not belong to you
 @dataclass
 class Result:
     answer: str = ""
-    status: str = "done"  # or "stopped"
+    status: str = "done"  # or "stopped" or "waiting_approval"
+    conversation_id: str | None = None
+    approval_id: int | None = None
     needs_review: bool = False
     security_event: bool = False
     tools_used: list = field(default_factory=list)
@@ -96,11 +104,17 @@ def check_tenant(data, tenant):
             raise OtherTenant(card.get("id"), item.get("tenant"))
 
 
-async def run_tool(name, raw_args, tenant, role, mcp):
-    """Check and run one tool call. Raises on anything wrong."""
+def check_args(name, raw_args):
     if name not in tools.ALLOWLIST:
         raise ValueError(f"tool '{name}' is not allowed")
-    args = tools.ALLOWLIST[name][0].model_validate(raw_args).model_dump()
+    return tools.ALLOWLIST[name][0].model_validate(raw_args).model_dump()
+
+
+async def run_tool(name, raw_args, tenant, role, mcp, approved=False):
+    """Check and run one tool call. Raises on anything wrong."""
+    args = check_args(name, raw_args)
+    if name in tools.NEEDS_APPROVAL and not approved:
+        raise PermissionError(f"{name} needs team-lead approval")
 
     if name == "search_policy":
         hits = await asyncio.to_thread(search_policy, args["query"], tenant, role)
@@ -127,6 +141,67 @@ def stop_for_security(result, tenant, user, error, where):
     return result
 
 
+def check_request(name, args, tenant):
+    """Do not queue a request that cannot run. Stop on another bank's card."""
+    ticket = load_ticket(args["ticket_id"], tenant)
+    if ticket is None:
+        raise ValueError(f"no ticket {args['ticket_id']} in your queue")
+    if ticket["card_tenant"] != tenant:
+        raise OtherTenant(ticket["card_id"], ticket["card_tenant"])
+    if name == "open_dispute_case":
+        with db() as conn:
+            found = conn.execute(
+                "SELECT 1 FROM transactions WHERE id = %s AND card_id = %s AND tenant = %s",
+                (args["transaction_id"], ticket["card_id"], tenant)).fetchone()
+        if not found:
+            raise ValueError(f"no transaction {args['transaction_id']} on this ticket's card")
+
+
+def pause(result, messages, calls, args, tenant, user, role):
+    """Save the loop and ask for approval. calls[0] is the one that needs it."""
+    name = calls[0]["function"]["name"]
+    result.status = "waiting_approval"
+    with db() as conn:  # one transaction: conversation and approval, or neither
+        if result.conversation_id is None:
+            result.conversation_id = str(conn.execute(
+                "INSERT INTO conversations (tenant, user_name, role) "
+                "VALUES (%s, %s, %s) RETURNING id", (tenant, user, role)).fetchone()["id"])
+        result.approval_id = conn.execute(
+            "INSERT INTO approvals (conversation_id, tool, args, requested_by) "
+            "VALUES (%s, %s, %s, %s) RETURNING id",
+            (result.conversation_id, name, Jsonb(args), user)).fetchone()["id"]
+        result.answer = (f"Waiting for team-lead approval #{result.approval_id}: {name} "
+                         f"{json.dumps(args)}. Nothing has been changed.")
+        save(conn, result, messages, calls)
+        conn.execute(
+            "INSERT INTO audit_log (event, tenant, user_name, conversation_id, detail) "
+            "VALUES ('approval_requested', %s, %s, %s, %s)",
+            (tenant, user, result.conversation_id,
+             Jsonb({"approval_id": result.approval_id, "tool": name, "args": args})))
+
+
+def save(conn, result, messages, calls=()):
+    state = {"messages": messages, "calls": list(calls), "result": asdict(result)}
+    conn.execute(
+        "UPDATE conversations SET status = %s, state = %s, updated_at = now() WHERE id = %s",
+        (result.status, Jsonb(json.loads(json.dumps(state, default=str))),
+         result.conversation_id))
+
+
+@asynccontextmanager
+async def tool_server(result):
+    """The MCP server as a subprocess. Yields None if it will not start."""
+    async with AsyncExitStack() as stack:
+        try:
+            mcp = await stack.enter_async_context(Client(StdioServerParameters(
+                command=sys.executable, args=["-m", "mcp_server.server"], cwd=str(ROOT))))
+        except Exception as error:
+            mcp = None
+            result.tool_errors.append(f"tool server: {error}")
+            result.needs_review = True
+        yield mcp
+
+
 async def run(question, tenant, user, role):
     """Answer one question. tenant, user and role come from the request."""
     result = Result()
@@ -144,16 +219,45 @@ async def run(question, tenant, user, role):
         messages.append({"role": "system", "content": "Ticket: " + json.dumps(ticket)})
     messages.append({"role": "user", "content": question})
 
-    async with AsyncExitStack() as stack:
-        try:
-            mcp = await stack.enter_async_context(Client(StdioServerParameters(
-                command=sys.executable, args=["-m", "mcp_server.server"], cwd=str(ROOT))))
-        except Exception as error:
-            mcp = None
-            result.tool_errors.append(f"tool server: {error}")
-            result.needs_review = True
+    async with tool_server(result) as mcp:
         await steps(result, messages, tenant, user, role, mcp)
     return result
+
+
+async def run_calls(result, messages, calls, tenant, user, role, mcp):
+    """Run the model's tool calls in order. True means stop the loop now."""
+    for index, call in enumerate(calls):
+        name = call["function"]["name"]
+        args = call["function"].get("arguments") or {}
+        result.tools_used.append(name)
+        try:
+            if name in tools.NEEDS_APPROVAL:
+                checked = check_args(name, args)
+                check_request(name, checked, tenant)
+                pause(result, messages, calls[index:], checked, tenant, user, role)
+                return True
+            output = await run_tool(name, args, tenant, role, mcp)
+        except OtherTenant as error:
+            stop_for_security(result, tenant, user, error, name)
+            return True
+        except Exception as error:  # any tool failure becomes a hint
+            output = tool_failed(result, name, error)
+        add_tool_message(messages, name, output)
+    return False
+
+
+def tool_failed(result, name, error):
+    if isinstance(error, ValidationError):
+        error = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
+                          for e in error.errors())
+    result.tool_errors.append(f"{name}: {error}")
+    result.needs_review = True
+    return {"error": f"{name} failed: {error}. Fix the call or say you could not do this."}
+
+
+def add_tool_message(messages, name, output):
+    messages.append({"role": "tool", "tool_name": name,
+                     "content": json.dumps(output, default=str)})
 
 
 async def steps(result, messages, tenant, user, role, mcp):
@@ -181,31 +285,15 @@ async def steps(result, messages, tenant, user, role, mcp):
 
         if not reply.tool_calls:
             result.answer = reply.content
-            if not reply.content.strip():
+            # A tool call typed as text runs nothing. Flag it for a human.
+            if not reply.content.strip() or TYPED_CALL.search(reply.content):
                 result.needs_review = True
             return
 
         messages.append({"role": "assistant", "content": reply.content,
                          "tool_calls": reply.tool_calls})
-        for call in reply.tool_calls:
-            name = call["function"]["name"]
-            args = call["function"].get("arguments") or {}
-            result.tools_used.append(name)
-            try:
-                output = await run_tool(name, args, tenant, role, mcp)
-            except OtherTenant as error:
-                stop_for_security(result, tenant, user, error, name)
-                return
-            except Exception as error:  # any tool failure becomes a hint
-                if isinstance(error, ValidationError):
-                    error = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
-                                      for e in error.errors())
-                output = {"error": f"{name} failed: {error}. Fix the call or say you "
-                                   "could not check this."}
-                result.tool_errors.append(f"{name}: {error}")
-                result.needs_review = True
-            messages.append({"role": "tool", "tool_name": name,
-                             "content": json.dumps(output, default=str)})
+        if await run_calls(result, messages, reply.tool_calls, tenant, user, role, mcp):
+            return
 
     result.answer = "Stopped: step or cost limit reached before an answer."
     result.status, result.needs_review = "stopped", True

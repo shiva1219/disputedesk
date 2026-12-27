@@ -179,12 +179,37 @@ Status key: TODO / PARTIAL / DONE
   - Policy source files are often not cited by file name.
 
 
-## Phase 8 — Approvals  [TODO]
+## Phase 8 — Approvals  [DONE]
 - open_dispute_case and escalate pause the loop; state saved to
   conversations; approve/reject functions; audit_log entry; loop
   resumes from saved state. Tested from the CLI script.
 - Done check: pause → approve → resume works; reject is logged.
-- Notes / why:
+- Notes / why: done 2026-12-26. Added open_dispute_case and escalate
+  (MCP server + allowlist), pause/save in loop.py, new
+  api/agent/approvals.py (pending, decide), CLI commands. Why: these two
+  change data, so the gate is in code: run_tool refuses them without
+  approval, only a lead of the same tenant decides, each request is
+  decided once, and the saved args are what run. Request, decision and
+  result are written to audit_log. Try it:
+  `.venv/bin/python -m api.agent.cli pending --role lead`, then
+  `approve <id> --role lead --user lead1` (or `reject ... --note "why"`).
+  - Added (agreed): get_transactions returns report_by and report_window,
+    so the model does no date math.
+  - A tool call typed as text now sets needs_review.
+  - Done check passed. Refusal paths checked once with a fake model
+    (throwaway script, not kept in the repo).
+  Tricky / open:
+  - A lead can approve their own request. DESIGN does not forbid it.
+  - The reason shown to the lead is written by the model and can contain
+    wrong facts (once an invented statement date).
+  - If the process dies between the decision and the end of the resume,
+    the conversation stays 'active' and is not retried. Check audit_log.
+  - ANSWER QUALITY STILL WEAK on T-1001 (charge not on a statement yet):
+    deadline no longer called passed in 3 reruns, but answers are
+    muddled. Measure in Phase 11.
+  - The typed-call check misses bare JSON arguments without a tool name.
+  - seed.py does not clear conversations or approvals. An old pending
+    request runs against the new data if approved.
 
 ## Phase 9 — Guardrails + API  [TODO]
 - auth.py: X-User and X-Role headers; only lead can approve/reject.

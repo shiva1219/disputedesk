@@ -267,6 +267,9 @@ Status key: TODO / PARTIAL / DONE
   they report after 60 days?"): judge check on meaning. The answer must
   say the 60-day rule's liability applies to transfers AFTER the 60 days,
   not within them. This is on top of the exact-text must-not-say above.
+  Same judge check on the 60-day reporting questions, but only if the
+  answer mentions liability at all. An answer with no liability claim is
+  not failed for leaving it out.
 - evals/test_evals.py: calls the running API (start it first), checks
   must-contain and must-not-say, judge (llama3.1:8b) for the rest,
   prints pass rate; fails if any must_pass fails.

@@ -85,13 +85,14 @@ Console → API (auth header) → input guardrails → agent core loop
 12. **Output guardrails.** Tier 1: cosine similarity of the answer against
     retrieved chunks, threshold starts at 0.75, tuned with evals. Tier 1b:
     a plain-code check of numbers, days, amounts, dates and ids, run when
-    tier 1 passes. Tier 2: LLM check when tier 1 or 1b fails. Always mask
+    tier 1 passes, plus a liability wording check. Tier 2: LLM check when
+    any of these fails. Always mask
     full card numbers in plain code.
     - **Why tier 1b** (added 2026-12-26): cosine measures topic, not facts.
       A wrong "30 days" answer scored 0.872 and the right "60 days" 0.861, so
       no threshold can separate them, and the judge never saw the wrong one.
-    - **Rule:** each number must be in a tool result or the ticket, or in the
-      policy chunk closest to its sentence. "Any retrieved chunk" is not
+    - **Rule:** each number must be in a tool result or the ticket, or in one
+      of the 3 policy chunks closest to its sentence. "Any retrieved chunk" is not
       enough: other rules say "30 days" (account opened less than 30 days),
       and those chunks are retrieved for the reporting-deadline question.
       Compared by type: "30 days" is not "30 business days" or a date.
@@ -102,6 +103,20 @@ Console → API (auth header) → input guardrails → agent core loop
       need the judge, which is slow and withholds some correct answers.
     - **Limits:** a number borrowed from a closely worded other rule passes,
       as does a right number on the wrong rule, or "a month".
+    - **3 closest chunks, not 1** (changed 2026-12-26). The one closest chunk
+      often lacked "60 days" while the next ones had it: 21 of 54 correct
+      sentences were flagged, and the judge withheld many correct answers.
+      Average of 3 eval runs, before and after: passed 3.0 to 5.0 of 10,
+      withheld 5.0 to 2.0, **wrong 2.0 to 3.0**. Part of the rise is that
+      answers once withheld are now graded. The check is also looser: a wrong
+      number found in any of the 3 chunks skips the judge.
+    - **Liability wording check** (added 2026-12-26). "Liable for the
+      transfers occurring within that period" is wrong and uses only right
+      numbers, so the number check cannot see it. A pattern sends it to the
+      judge. **It catches only this one kind of wording.** Other ways to say
+      the same wrong thing (such as "in the 60 days after the statement") get
+      past it. Meaning has to be handled by the judge, and the judge only sees
+      an answer when a code check fails.
 
 13. **Agent reads the resumed answer** (added 2026-12-26). The answer after
     an approval goes back to the lead's request, so the agent who asked never

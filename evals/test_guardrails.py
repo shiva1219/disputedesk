@@ -74,3 +74,17 @@ def test_units_must_match():
 
 def test_model_written_fields_are_not_evidence():
     assert missing("It was $900.", {"reason": "charged $900", "body": "$900"}) == ["900"]
+
+
+TRAP = [
+    "If the customer reports after 60 days, their liability is limited to the "
+    "unauthorized transfers occurring within that period.",
+    "If the customer does not report within 60 days of the statement, the customer's "
+    "liability is limited to the unauthorized transfers occurring within that period.",
+]
+
+
+@pytest.mark.parametrize("answer", TRAP)
+def test_liability_trap_is_withheld(answer, evidence):
+    checked = output.check_output(answer, evidence)
+    assert checked.tier == 2 and not checked.passed, checked

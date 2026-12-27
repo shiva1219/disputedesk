@@ -2,8 +2,9 @@
 
 Tier 1: cosine similarity of the answer against the retrieved policy chunks.
 Tier 1b: if tier 1 passes, every number, amount and date in the answer must be
-in a tool result, the ticket, or the policy chunk closest to its sentence.
-Tier 2: if tier 1 or 1b fails, the judge model checks the answer against all the
+in a tool result, the ticket, or one of the policy chunks closest to its
+sentence. A liability wording check in plain code runs with it.
+Tier 2: if any of these fails, the judge model checks the answer against all the
 evidence (policy chunks, ticket, tool results).
 """
 
@@ -11,6 +12,7 @@ import json
 import logging
 import math
 import os
+import re
 from dataclasses import dataclass, field
 
 import httpx
@@ -23,6 +25,15 @@ log = logging.getLogger("uvicorn.error")
 
 WITHHELD = ("The answer was withheld: it could not be checked against the evidence. "
             "Please check the ticket and policy yourself.")
+
+# A number is supported by the policy chunks closest to its sentence.
+CLOSEST_CHUNKS = 3
+# "Liable for transfers within that period" is wrong wording of the 60-day rule
+# and carries only right numbers, so the number check cannot see it.
+LIABILITY_TRAP = re.compile(
+    r"\b(transfers?|transactions?)\s+(that\s+)?(occurr?(ing|ed|s)?|made|happen(ing|ed|s)?)\s+"
+    r"(with ?in|during)\s+(that|the|this|those)\b[^.]{0,20}?\b(period|days|window)\b",
+    re.IGNORECASE)
 
 JUDGE_PROMPT = """You check a card-dispute copilot's answer against the evidence.
 Say unsupported only if the answer states something about a customer, card,
@@ -71,9 +82,9 @@ def policy_chunks(evidence):
 def check_numbers(answer, chunks, vectors, evidence):
     """Facts in the answer that the evidence does not contain (tier 1b).
 
-    A chunk supports only the sentences it is closest to: the corpus has other
-    rules with other numbers (30 days after account opening, for one), and those
-    must not support a wrong reporting deadline. Titles of all retrieved chunks
+    A chunk supports only the sentences it is among the closest to: the corpus
+    has other rules with other numbers (30 days after account opening, for one),
+    and those must not support a wrong reporting deadline. Titles of all retrieved chunks
     count, so citations are not flagged.
     """
     always = numbers.tool_facts(evidence)
@@ -82,12 +93,13 @@ def check_numbers(answer, chunks, vectors, evidence):
     sentences = numbers.sentences_with_facts(answer)
     missing = []
     for sentence, vector in zip(sentences, embed(sentences) if sentences else []):
-        closest = max(range(len(chunks)), key=lambda i: cosine(vector, vectors[i]))
-        supported = always | numbers.facts(chunks[closest]["text"])
+        closest = sorted(range(len(chunks)), key=lambda i: cosine(vector, vectors[i]),
+                         reverse=True)[:CLOSEST_CHUNKS]
+        supported = always | numbers.facts(" ".join(chunks[i]["text"] for i in closest))
         found = [numbers.describe(f) for f in numbers.unmatched(sentence, supported)]
         if found:
-            log.info("tier 1b: %s not in closest chunk %r; sentence: %r", found,
-                     chunks[closest].get("heading", ""), mask_cards(sentence))
+            log.info("tier 1b: %s not in closest chunks %r; sentence: %r", found,
+                     [chunks[i].get("heading", "") for i in closest], mask_cards(sentence))
         missing += found
     return missing
 
@@ -105,6 +117,8 @@ def check_output(answer, evidence):
         if checked.passed:
             checked.unmatched = check_numbers(answer, chunks, rest, evidence)
             checked.passed = not checked.unmatched
+        if checked.passed and LIABILITY_TRAP.search(" ".join(answer.replace("*", "").split())):
+            checked.passed, checked.problem = False, "liability wording"
         if answer.strip() and not checked.passed:
             checked.tier = 2
             judge(checked, answer, evidence)

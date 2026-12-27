@@ -6,6 +6,10 @@ This is a personal learning proof of concept. All customer, card and transaction
 
 ![DisputeDesk console](docs/images/console.png)
 
+The team lead's inbox. Nothing changes until the lead approves:
+
+![Approvals inbox](docs/images/approvals.png)
+
 ## The problem
 
 A dispute agent spends much of each ticket digging by hand: the card's status, its recent transactions, and the policy rule that applies (for example, the Regulation E reporting window). The work is slow, and a wrong rule or date has real consequences for the customer and the bank.

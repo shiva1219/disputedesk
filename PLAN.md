@@ -211,7 +211,7 @@ Status key: TODO / PARTIAL / DONE
   - seed.py does not clear conversations or approvals. An old pending
     request runs against the new data if approved.
 
-## Phase 9 — Guardrails + API  [TODO]
+## Phase 9 — Guardrails + API  [DONE]
 - auth.py: X-User and X-Role headers; only lead can approve/reject.
 - Input: mask card numbers, length limit, topic allowlist (deny by
   default). Output: tier 1 cosine check (start 0.75), tier 2 LLM check
@@ -221,7 +221,31 @@ Status key: TODO / PARTIAL / DONE
   console's local address.
 - Done check: injection sample blocked; "card stolen, account drained"
   allowed; streaming works with curl; agent role can't approve.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built api/auth.py, api/guardrails/
+  input.py + output.py, api/main.py. Endpoints: POST /chat (SSE: progress,
+  tool, token, done, error), GET /approvals, POST
+  /approvals/{id}/approve|reject, GET /cost. Why: guardrails sit in code;
+  the answer is streamed only after the output check, so no unchecked
+  model text reaches the screen.
+  - Also changed: loop.py (progress hook, evidence for the guardrail, one
+    prompt line: search_policy for any rule question), interface.py
+    (model and JSON options, used by the judge).
+  - Tier 2 judge sees policy chunks, ticket and tool results.
+  - Tenant is fixed to bank_a in auth.py. /cost is open to both roles.
+  - Done check passed with curl and a throwaway script.
+  Tricky / open:
+  - TIER 1 DOES NOT CATCH WRONG FACTS. Measured: a wrong "30 days" answer
+    scored 0.872, the right "60 days" 0.861. A higher threshold cannot fix
+    it. It passes at tier 1, so the judge never sees it. Option (needs OK,
+    changes DESIGN): always run tier 2 (OUTPUT_SIM_THRESHOLD=1.01).
+    Decide before or in Phase 11.
+  - Judge can withhold correct answers. Prompt loosened; small test set
+    then 10/10, but live ticket answers are still often withheld.
+  - Withheld reasons are only in the API log, not in the database.
+  - Injection phrase list and topic words are simple; easy to get around,
+    and an unusual valid question can be refused.
+  - The CLI skips the guardrails. It is for development only.
+  - Chat is one question per request; no follow-up memory.
 
 ## Phase 10 — Console  [TODO]
 - React + TS (Vite): chat with streaming, approvals inbox (lead view),
@@ -243,6 +267,6 @@ Status key: TODO / PARTIAL / DONE
 ## How to run it after phase 11
 1. `colima start`, then `docker start disputedesk-db`
 2. Ollama runs as a service already.
-3. Start the API (command written into this file in phase 9).
+3. Start the API: `.venv/bin/uvicorn api.main:app --port 8000`
 4. Start the console (command written into this file in phase 10).
 5. Open the console in the browser.

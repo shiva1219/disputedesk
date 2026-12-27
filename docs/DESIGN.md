@@ -103,6 +103,16 @@ Console → API (auth header) → input guardrails → agent core loop
     - **Limits:** a number borrowed from a closely worded other rule passes,
       as does a right number on the wrong rule, or "a month".
 
+13. **Agent reads the resumed answer** (added 2026-12-26). The answer after
+    an approval goes back to the lead's request, so the agent who asked never
+    saw it. GET /conversations returns the caller's own requests that needed
+    approval (same tenant and same user name), with status, decision and
+    answer.
+    - Only the answer that passed the output guardrail is returned. It is
+      saved apart from the loop state, which holds raw model text.
+    - With the fake login a user name is only claimed, not proven. SSO
+      replaces that later.
+
 ## Tools
 | Tool | Approval |
 |---|---|

@@ -1,4 +1,5 @@
-"""The API: chat with streaming (server-sent events), approvals, cost.
+"""The API: chat with streaming (server-sent events), approvals, the caller's
+own conversations, cost.
 
 Start: .venv/bin/uvicorn api.main:app --port 8000
 
@@ -17,6 +18,7 @@ import time
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from api.agent import approvals, loop
@@ -96,6 +98,18 @@ def summary(result, checked):
     }
 
 
+def save_checked_answer(result):
+    """Keep the checked answer for GET /conversations. The saved loop state also
+    holds the raw model answer, which must never be sent to a client."""
+    final = {"answer": result.answer, "needs_review": result.needs_review,
+             "security_event": result.security_event}
+    with loop.db() as conn:
+        conn.execute(
+            "UPDATE conversations SET state = jsonb_set(state, '{final}', %s) "
+            "WHERE id = %s AND status = %s",
+            (Jsonb(final), result.conversation_id, result.status))
+
+
 def sse(event, data):
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
@@ -164,6 +178,7 @@ async def decide(approval_id, approve, body, user):
     except LookupError as error:
         raise HTTPException(404, str(error))
     checked = await guard(result)
+    save_checked_answer(result)
     log_request(user, started, result, checked)
     return {"answer": result.answer, **summary(result, checked)}
 
@@ -178,6 +193,31 @@ async def approve(approval_id: int, body: Decision = Decision(),
 async def reject(approval_id: int, body: Decision = Decision(),
                  user: User = Depends(current_user)):
     return await decide(approval_id, False, body, user)
+
+
+@app.get("/conversations")
+def list_conversations(user: User = Depends(current_user)):
+    """The caller's own requests that needed approval, newest first.
+
+    The answer is empty until a resumed loop has passed the output check.
+    """
+    with loop.db() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.status, c.updated_at, c.state->'messages' AS messages, "
+            "c.state->'final' AS final, a.id AS approval_id, a.tool, "
+            "a.status AS decision, a.decided_by "
+            "FROM conversations c JOIN LATERAL (SELECT * FROM approvals "
+            "WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) a ON true "
+            "WHERE c.tenant = %s AND c.user_name = %s "
+            "ORDER BY c.updated_at DESC LIMIT 20",
+            (user.tenant, user.name)).fetchall()
+    for row in rows:
+        messages, final = row.pop("messages") or [], row.pop("final")
+        if row["status"] == "active" or not final:  # not decided, or not checked yet
+            final = {"answer": "", "needs_review": False, "security_event": False}
+        row["question"] = next((m["content"] for m in messages if m["role"] == "user"), "")
+        row.update(final)
+    return rows
 
 
 @app.get("/cost")

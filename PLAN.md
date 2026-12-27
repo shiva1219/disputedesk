@@ -248,11 +248,32 @@ Status key: TODO / PARTIAL / DONE
   - The CLI skips the guardrails. It is for development only.
   - Chat is one question per request; no follow-up memory.
 
-## Phase 10 — Console  [TODO]
+## Phase 10 — Console  [DONE]
 - React + TS (Vite): chat with streaming, approvals inbox (lead view),
   simple cost table from request_log. Role picker for the fake login.
 - Done check: full flow in the browser, ask → tools → approve → resume.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built console/ (React 19 + TypeScript +
+  Vite, no UI or router library): user picker, chat with live steps and
+  streamed answer, my approval requests, lead inbox, cost table. Added
+  (agreed) GET /conversations so the agent can read the resumed answer,
+  see DESIGN decision 13. Why: the checked answer is saved apart from the
+  loop state, so raw model text is never returned. Start it:
+  `cd console && npm run dev` (needs the API running).
+  - Test: `.venv/bin/python -m pytest evals/test_conversations.py`.
+  - Done check passed in headless Chrome: ask, pause, approve, agent
+    reads the answer; reject; security stop; blocked input; agent role
+    gets 403 on approvals; agent2 sees nothing of agent1. The browser
+    script was a throwaway, not kept in the repo.
+  Tricky / open:
+  - The answer after a REJECT can be withheld by the judge (seen once:
+    it read the answer as contradicting the ticket status). The agent
+    still sees "rejected by <lead>". Add to the Phase 11 checks.
+  - "My approval requests" shows only requests that needed approval,
+    the latest 20. Other chat turns are gone after a reload or user
+    switch.
+  - If a resume dies halfway, the request shows "No checked answer yet".
+  - Fake login: anyone can claim any user name.
+  - The console's users are a fixed list in console/src/App.tsx.
 
 ## Phase 11 — Evals  [TODO]
 - evals/golden/golden.yaml: 10 questions to start, including 5
@@ -280,5 +301,6 @@ Status key: TODO / PARTIAL / DONE
 1. `colima start`, then `docker start disputedesk-db`
 2. Ollama runs as a service already.
 3. Start the API: `.venv/bin/uvicorn api.main:app --port 8000`
-4. Start the console (command written into this file in phase 10).
-5. Open the console in the browser.
+4. Start the console: `cd console && npm install` (first time), then
+   `npm run dev`.
+5. Open http://localhost:5173 in the browser.

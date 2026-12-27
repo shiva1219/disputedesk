@@ -40,7 +40,7 @@ Status key: TODO / PARTIAL / DONE
   - Price table is a Nova Lite guess, not confirmed.
   - Before Phase 2: copy .env.example to .env and set the DB password.
 
-## Phase 2 — Database schema  [TODO]
+## Phase 2 — Database schema  [DONE]
 - db/schema.sql + migrate.py. CREATE EXTENSION IF NOT EXISTS vector.
 - Tables: policy_chunks (text, heading, source, tenant default 'shared',
   embedding vector(768), tsv tsvector), customers, cards (with
@@ -49,7 +49,17 @@ Status key: TODO / PARTIAL / DONE
   used, needs_review).
 - HNSW index on embedding (cosine), GIN index on tsv.
 - Done check: migrate.py runs twice without error; tables listed.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built db/schema.sql (9 tables, HNSW +
+  GIN indexes) and db/migrate.py (one transaction, reads DATABASE_URL
+  from .env). DB password now tested and works. Why: generated tsv
+  column so ingestion can't forget it; tenant column on data tables so
+  code can filter; cards keep last4 only, no full card numbers; CHECK
+  constraints reject bad status/role values.
+  Tricky / open:
+  - IF NOT EXISTS never alters an existing table. To change a column,
+    drop the table and rerun.
+  - cases holds both tickets and disputes (kind column).
+  - approvals and audit_log have no DB-level write protection.
 
 ## Phase 3 — Synthetic data  [TODO]
 - db/seed.py: about 20 customers, 30 cards, 500 transactions, 10 open

@@ -11,6 +11,9 @@
    Wait for my OK.
 
 ## Rules
+- Do not use the superpowers brainstorming skill in this project.
+  DESIGN.md is final. The "tell me in a few lines, wait for OK" step
+  above is enough.
 - Follow DESIGN.md. If you think a decision is wrong, say so and why,
   but don't change it without my OK.
 - Keep it simple. POC, not production. No LangChain, no ORM, no extra

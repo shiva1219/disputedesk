@@ -146,7 +146,7 @@ Status key: TODO / PARTIAL / DONE
     loop (long prompts get cut silently). Not confirmed, check there.
   - FALLBACK_MODEL is still the judge model; kept for the POC.
 
-## Phase 7 — Agent core + read-only tools  [TODO]
+## Phase 7 — Agent core + read-only tools  [DONE]
 - agent/loop.py: MAX_STEPS 8, MAX_COST $0.05. Tool allowlist, pydantic
   argument checks, tenant/role injected from the request.
 - mcp_server over stdio: get_transactions, get_card_status,
@@ -157,7 +157,27 @@ Status key: TODO / PARTIAL / DONE
 - Test from a small CLI script (API comes in phase 9).
 - Done check: "investigate ticket T-1001" calls tools and returns a
   summary; other-bank ticket stops with a security event.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built api/agent/loop.py, tools.py,
+  cli.py and mcp_server/server.py. Why: all safety is in code
+  (allowlist, pydantic, tenant from the request, limits, needs_review).
+  Try it: `.venv/bin/python -m api.agent.cli "investigate ticket T-1001"`.
+  - No ticket tool in DESIGN, so code loads the ticket (own tenant only)
+    into the prompt.
+  - Other-bank card is checked twice: at ticket load (no model call) and
+    on every tool result. Draft replies are not sent or saved.
+  - NUM_CTX=8192 is now set explicitly. Largest prompt seen: about 3100.
+  - Done check passed. Failure paths checked once with a fake model
+    (throwaway script, not kept in the repo).
+  Tricky / open:
+  - ANSWER QUALITY IS WEAK. qwen2.5:7b got the 60-day rule wrong or muddled
+    in some runs (once "deadline passed" for a charge not yet on a
+    statement). One line added to the prompt; still wrong in 1 of 3 reruns.
+    Idea for Phase 8 or 11 (needs OK): code computes the deadline and puts
+    it in the tool result, so the model does not do date logic.
+  - The model sometimes types a tool call as text instead of calling it.
+    Nothing runs, and needs_review stays false.
+  - Policy source files are often not cited by file name.
+
 
 ## Phase 8 — Approvals  [TODO]
 - open_dispute_case and escalate pause the loop; state saved to

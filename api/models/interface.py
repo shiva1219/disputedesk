@@ -51,7 +51,9 @@ def chat(messages, tools=None):
     errors = []
 
     for model in (os.environ["LLM_MODEL"], os.environ["FALLBACK_MODEL"]):
-        body = {"model": model, "messages": messages, "stream": False}
+        # Set the context size: a small default cuts long prompts silently.
+        body = {"model": model, "messages": messages, "stream": False,
+                "options": {"num_ctx": int(os.environ.get("NUM_CTX", 8192))}}
         if tools:
             body["tools"] = tools
 

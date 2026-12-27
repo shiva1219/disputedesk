@@ -14,7 +14,7 @@ Pattern: agentic RAG copilot with human in the loop.
 | Console | React + TypeScript (Node 24) | Chat, approvals inbox, cost view |
 | API | FastAPI, Python 3.12 venv | Streams answers with server-sent events |
 | LLM | Ollama, qwen2.5:7b | Stands in for Nova Lite |
-| Judge LLM | Ollama, llama3.1:8b | Evals only; a different model so it doesn't grade itself |
+| Judge LLM | Ollama, llama3.1:8b | Evals, and tier 2 of the output guardrail; a different model so it doesn't grade itself |
 | Embeddings | Ollama, nomic-embed-text (768 dims) | Stands in for Titan V2 |
 | Database | Postgres 16 + pgvector, Docker via Colima | Container disputedesk-db, port 5432, volume disputedesk-pgdata |
 | Tools | MCP server (DisputeOps), stdio | Agent core starts it as a subprocess |

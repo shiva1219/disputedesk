@@ -125,13 +125,26 @@ Status key: TODO / PARTIAL / DONE
   - role is accepted but not used; all roles may read policy.
   - No test yet with another tenant's chunks (all are 'shared').
 
-## Phase 6 — Model interface  [TODO]
-- models/interface.py: chat(messages, tools) -> reply. Ollama backend,
+## Phase 6 — Model interface  [DONE]
+- api/models/interface.py: chat(messages, tools) -> reply. Ollama backend,
   model name and fallback model from config. Records tokens, estimated
-  cost from the .env price table, latency. Timeout 30s, one retry.
+  cost from the .env price table, latency. Timeout 120s (changed from 30s), one retry.
 - Done check: simple prompt works; changing the model in .env works
   with no code change; estimated cost printed.
-- Notes / why:
+- Notes / why: done 2026-12-26. Built api/models/interface.py:
+  chat(messages, tools) returns text, tool calls, model used, tokens,
+  estimated cost, latency. Each model gets two tries, then the fallback;
+  then ModelUnavailable ("copilot unavailable"). Why: one place to swap
+  models and count cost. Timeout raised to 120s (Shiva's call, local
+  models are slow). Try it:
+  `.venv/bin/python api/models/interface.py "your prompt"`.
+  Tricky / open:
+  - Worst case, if every try times out: 4 x 120s = 8 minutes.
+  - No DB write; Phase 9 writes request_log from the reply.
+  - No streaming yet; decide in Phase 9.
+  - Ollama's default context size may be too small for the Phase 7 agent
+    loop (long prompts get cut silently). Not confirmed, check there.
+  - FALLBACK_MODEL is still the judge model; kept for the POC.
 
 ## Phase 7 — Agent core + read-only tools  [TODO]
 - agent/loop.py: MAX_STEPS 8, MAX_COST $0.05. Tool allowlist, pydantic

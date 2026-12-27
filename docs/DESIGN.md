@@ -76,7 +76,7 @@ Console → API (auth header) → input guardrails → agent core loop
    to Postgres, lead approves or rejects, decision audit-logged, loop resumes.
 9. **Security events.** If a tool returns a card from another bank or tenant,
    stop the task, log a security event in audit_log, tell the agent.
-10. **Failure handling.** Timeout 30s with one retry. Tool down: clear error
+10. **Failure handling.** Timeout 120s for local models, with one retry. Tool down: clear error
     back to the LLM as a hint; agent core sets needs_review. Model down:
     fallback model, else "copilot unavailable". Guardrail failure: fail closed.
 11. **Input guardrails.** Plain code first: mask card numbers, length limit,

@@ -40,22 +40,25 @@ def estimate_cost(input_tokens, output_tokens):
     ) / 1_000_000
 
 
-def chat(messages, tools=None):
+def chat(messages, tools=None, model=None, json_reply=False):
     """Send messages (and optional tool definitions) to the model.
 
     Tries LLM_MODEL twice, then FALLBACK_MODEL twice, then raises
-    ModelUnavailable.
+    ModelUnavailable. A given model is used alone, with no fallback.
     """
     started = time.monotonic()
     timeout = float(os.environ.get("TIMEOUT_SECONDS", 120))
     errors = []
 
-    for model in (os.environ["LLM_MODEL"], os.environ["FALLBACK_MODEL"]):
+    models = (model,) if model else (os.environ["LLM_MODEL"], os.environ["FALLBACK_MODEL"])
+    for model in models:
         # Set the context size: a small default cuts long prompts silently.
         body = {"model": model, "messages": messages, "stream": False,
                 "options": {"num_ctx": int(os.environ.get("NUM_CTX", 8192))}}
         if tools:
             body["tools"] = tools
+        if json_reply:
+            body["format"] = "json"
 
         for _ in range(ATTEMPTS):
             try:

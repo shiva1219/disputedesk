@@ -61,6 +61,10 @@ async def decide(approval_id, approve, tenant, user, role, note=""):
     state, name = row["state"], row["tool"]
     result = loop.Result(**state["result"])
     result.status, result.answer, result.approval_id = "done", "", None
+    # The paused tool is already in tools_used; keep it in this request's part.
+    result.earlier = {"input_tokens": result.input_tokens, "cost_usd": result.cost_usd,
+                      "output_tokens": result.output_tokens,
+                      "tools_used": len(result.tools_used) - 1}
     messages, calls = state["messages"], state["calls"]
     requester, requester_role = row["user_name"], row["role"]
 
@@ -87,7 +91,7 @@ async def decide(approval_id, approve, tenant, user, role, note=""):
                                 "Do not ask again.", "note": note}
 
         if not stopped:
-            loop.add_tool_message(messages, name, output)
+            loop.add_tool_message(result, messages, name, output)
             stopped = await loop.run_calls(result, messages, calls[1:], tenant, requester,
                                            requester_role, mcp)
         if not stopped:

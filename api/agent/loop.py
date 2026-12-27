@@ -11,6 +11,7 @@ import os
 import re
 import sys
 from contextlib import AsyncExitStack, asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import date
 
@@ -25,7 +26,8 @@ from api.models.interface import ROOT, ModelUnavailable, chat
 from api.retrieval.search import search_policy
 
 SYSTEM_PROMPT = """You are a copilot for a card-dispute agent. Today is {today}.
-Gather facts with tools before you answer. For a ticket: look at the card's
+Gather facts with tools before you answer. For any question about rules or
+deadlines, call search_policy first, even with no ticket. For a ticket: look at the card's
 status and transactions, then search policy. Never guess facts or rules. Cite
 the policy source file for every rule you state. You cannot refund or send
 anything. open_dispute_case and escalate ask a team lead for approval. Call one
@@ -41,6 +43,9 @@ TYPED_CALL = re.compile(r'<tool_call>|"name"\s*:\s*"(?:{0})"|\b(?:{0})\s*\('.for
 
 SECURITY_STOP = ("Task stopped: this involves a card that does not belong to your "
                  "bank. A security event was logged.")
+
+# The API sets this to send progress to the client. Tool names only, no data.
+progress = ContextVar("progress", default=lambda kind, data: None)
 
 
 @dataclass
@@ -59,6 +64,9 @@ class Result:
     max_prompt_tokens: int = 0
     cost_usd: float = 0.0
     latency_ms: int = 0
+    model: str | None = None
+    evidence: list = field(default_factory=list)  # what the output guardrail checks against
+    earlier: dict = field(default_factory=dict)  # totals before a resume, for request_log
 
 
 class OtherTenant(Exception):
@@ -217,6 +225,7 @@ async def run(question, tenant, user, role):
             error = OtherTenant(ticket["card_id"], "other")
             return stop_for_security(result, tenant, user, error, ticket_id)
         messages.append({"role": "system", "content": "Ticket: " + json.dumps(ticket)})
+        result.evidence.append({"source": "ticket", "data": ticket})
     messages.append({"role": "user", "content": question})
 
     async with tool_server(result) as mcp:
@@ -230,6 +239,7 @@ async def run_calls(result, messages, calls, tenant, user, role, mcp):
         name = call["function"]["name"]
         args = call["function"].get("arguments") or {}
         result.tools_used.append(name)
+        progress.get()("tool", {"name": name if name in tools.ALLOWLIST else "unknown"})
         try:
             if name in tools.NEEDS_APPROVAL:
                 checked = check_args(name, args)
@@ -242,7 +252,7 @@ async def run_calls(result, messages, calls, tenant, user, role, mcp):
             return True
         except Exception as error:  # any tool failure becomes a hint
             output = tool_failed(result, name, error)
-        add_tool_message(messages, name, output)
+        add_tool_message(result, messages, name, output)
     return False
 
 
@@ -255,7 +265,8 @@ def tool_failed(result, name, error):
     return {"error": f"{name} failed: {error}. Fix the call or say you could not do this."}
 
 
-def add_tool_message(messages, name, output):
+def add_tool_message(result, messages, name, output):
+    result.evidence.append({"source": name, "data": output})
     messages.append({"role": "tool", "tool_name": name,
                      "content": json.dumps(output, default=str)})
 
@@ -266,6 +277,7 @@ async def steps(result, messages, tenant, user, role, mcp):
     num_ctx = int(os.environ.get("NUM_CTX", 8192))
 
     while result.steps < max_steps and result.cost_usd < max_cost:
+        progress.get()("progress", {"text": "thinking"})
         try:
             reply = await asyncio.to_thread(chat, messages, tools.definitions())
         except ModelUnavailable:
@@ -274,6 +286,7 @@ async def steps(result, messages, tenant, user, role, mcp):
             return
 
         result.steps += 1
+        result.model = reply.model
         result.input_tokens += reply.input_tokens
         result.output_tokens += reply.output_tokens
         result.max_prompt_tokens = max(result.max_prompt_tokens, reply.input_tokens)

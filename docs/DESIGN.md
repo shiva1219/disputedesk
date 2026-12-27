@@ -1,0 +1,119 @@
+# DisputeDesk POC — Design Summary
+
+## What it is
+An AI copilot for a card-dispute team. A human dispute agent works the ticket;
+the AI gathers evidence, answers policy questions with citations, and drafts
+replies. Risky actions need team-lead approval. POC only, synthetic data,
+runs fully on a personal laptop with free/open-source parts.
+
+Pattern: agentic RAG copilot with human in the loop.
+
+## Stack (local, free)
+| Piece | Choice | Notes |
+|---|---|---|
+| Console | React + TypeScript (Node 24) | Chat, approvals inbox, cost view |
+| API | FastAPI, Python 3.12 venv | Streams answers with server-sent events |
+| LLM | Ollama, qwen2.5:7b | Stands in for Nova Lite |
+| Judge LLM | Ollama, llama3.1:8b | Evals only; a different model so it doesn't grade itself |
+| Embeddings | Ollama, nomic-embed-text (768 dims) | Stands in for Titan V2 |
+| Database | Postgres 16 + pgvector, Docker via Colima | Container disputedesk-db, port 5432, volume disputedesk-pgdata |
+| Tools | MCP server (DisputeOps), stdio | Agent core starts it as a subprocess |
+| Evals | pytest + golden set + LLM judge | Run by hand, no CI for POC |
+| Observability | request_log table in Postgres | Langfuse parked for later |
+
+## Folder layout
+```
+disputedesk/
+  CLAUDE.md            standing rules for Claude Code
+  PLAN.md              phases and status
+  docs/DESIGN.md       this file
+  console/             React + TS app
+  api/
+    main.py            FastAPI app, endpoints, SSE
+    auth.py            fake login: user + role header
+    guardrails/        input.py, output.py
+    agent/             loop.py, tools.py (allowlist, pydantic schemas)
+    models/            interface.py (Ollama backend, cost, timeouts)
+    retrieval/         search.py (hybrid + RRF)
+  mcp_server/          DisputeOps tools, run over stdio
+  ingestion/           ingest.py (clean, chunk, embed, load)
+  db/                  schema.sql, migrate.py, seed.py
+  data/policies/       4 public PDFs (added by hand)
+  evals/
+    golden/            golden.yaml
+    test_evals.py      harness + judge
+  .env.example
+```
+
+## Request flow
+Console → API (auth header) → input guardrails → agent core loop
+(LLM ↔ tools: search_policy, MCP tools) → output guardrails → console.
+
+## Key decisions and why
+1. **Deny by default.** Regulated money and card data. Start strict, loosen
+   only when evals and logs show it is safe.
+2. **Model interface layer.** One place to swap models by config (Ollama now,
+   Bedrock later), and the single place cost is recorded.
+3. **Hybrid retrieval.** Vector search (HNSW) plus Postgres full-text,
+   merged with reciprocal rank fusion. Catches exact terms like "Reg E".
+   The corpus is small (about 30–60 chunks), so HNSW isn't needed for speed.
+   It's kept on purpose, to learn the setup that scales.
+4. **Cleaning, chunking and embedding.** The PDFs were saved from browser
+   pages, so they carry site menus, headers, footers and page numbers.
+   Ingestion strips that junk before chunking. Then chunk by document
+   structure, about 400 tokens, small overlap, heading prepended. Same model
+   for docs and questions. Nomic needs prefixes: "search_document: " before
+   every chunk, "search_query: " before every question.
+5. **Agent core owns safety, not the LLM.** Tool allowlist, argument checks
+   with pydantic, tenant and role taken from the request, never from the LLM.
+6. **Limits and cost.** MAX_STEPS 8, MAX_COST $0.05. Local models cost
+   nothing, so cost is estimated from a price-per-token table in .env,
+   set to roughly Nova Lite's prices (not confirmed, check before relying
+   on it). This keeps the cost habit ready for Bedrock.
+7. **Fake login.** X-User and X-Role headers (agent or lead). Only a lead can
+   approve or reject. Replace with SSO later.
+8. **Approvals.** open_dispute_case and escalate pause the loop. State saved
+   to Postgres, lead approves or rejects, decision audit-logged, loop resumes.
+9. **Security events.** If a tool returns a card from another bank or tenant,
+   stop the task, log a security event in audit_log, tell the agent.
+10. **Failure handling.** Timeout 30s with one retry. Tool down: clear error
+    back to the LLM as a hint; agent core sets needs_review. Model down:
+    fallback model, else "copilot unavailable". Guardrail failure: fail closed.
+11. **Input guardrails.** Plain code first: mask card numbers, length limit,
+    domain topic allowlist. Dispute words ("stole", "drained") count as
+    normal. Small classifier optional later.
+12. **Output guardrails.** Two tiers. Tier 1: cosine similarity of the answer
+    against retrieved chunks, threshold starts at 0.75, tuned with evals.
+    Tier 2: LLM check only when tier 1 is below threshold. Always mask full
+    card numbers in plain code.
+
+## Tools
+| Tool | Approval |
+|---|---|
+| search_policy | No |
+| get_transactions | No |
+| get_card_status | No |
+| draft_customer_reply | No |
+| open_dispute_case | Lead approval |
+| escalate | Lead approval |
+
+## Data
+- Policy corpus, in data/policies:
+  - reg-e-1005-11.pdf (procedures for resolving errors)
+  - reg-e-1005-6.pdf (liability for unauthorised transfers, 60-day rule)
+  - cfpb-unauthorised-transaction.pdf (CFPB plain-English guide)
+  - ftc-dispute-letter.pdf (FTC sample dispute letter)
+- Synthetic: customers, cards, transactions, cases, including edge cases.
+
+## Evals
+- golden.yaml: question, must-contain facts, doc to cite, must-not-say,
+  must_pass flag.
+- Same question several ways (clean, casual, jargon, buried in a case,
+  wrong number baked in).
+- Judge is llama3.1:8b, not qwen, so the model isn't grading its own work.
+- Pass rate bar about 90%; must_pass questions can never fail.
+- Golden set has a product-side owner; any policy change triggers review.
+
+## Out of scope for POC
+CI gate, Langfuse, Bedrock, Terraform, cloud deployment, real customer data,
+any refund tool.

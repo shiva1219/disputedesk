@@ -1,0 +1,11 @@
+fastapi==0.168.5
+uvicorn==0.58.0
+psycopg[binary]==3.3.11
+pgvector==0.5.1
+pydantic==2.14.4
+mcp==2.4.1
+httpx==0.29.0
+python-dotenv==1.2.5
+pypdf==7.4.2
+pyyaml==6.0.5
+pytest==9.2.0

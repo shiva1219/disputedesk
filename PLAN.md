@@ -1,0 +1,140 @@
+# DisputeDesk POC — Build Plan
+
+Read docs/DESIGN.md first. One phase per Claude Code session.
+At the end of each phase: run the done check, commit, update this file
+(status, what was built, why, anything half-done), give the phase
+confirmation message, then I clear the session.
+If a session runs low on usage mid-phase: commit what works, mark PARTIAL
+with what's left, and stop.
+
+Status key: TODO / PARTIAL / DONE
+
+---
+
+## Phase 0 — Manual setup (Shiva, not Claude)  [DONE]
+- 4 PDFs in data/policies: reg-e-1005-11.pdf, reg-e-1005-6.pdf,
+  cfpb-unauthorised-transaction.pdf, ftc-dispute-letter.pdf.
+- Postgres container up with volume disputedesk-pgdata.
+- `ollama pull llama3.1:8b` (judge model).
+- Done check: 4 files present; `docker ps` shows disputedesk-db Up;
+  `ollama list` shows qwen2.5:7b, nomic-embed-text, llama3.1:8b.
+- Notes: done 2026-12-26. All checks passed. Container was on host port 5332, recreated on 5432 (volume kept). Renamed cfpb PDF to "unauthorised". DB password not tested yet (Phase 2 will).
+
+## Phase 1 — Project skeleton  [DONE]
+- Create the folder layout from DESIGN.md; Python 3.12 venv (.venv);
+  requirements.txt; .env.example (DB URL, Ollama URL, model names,
+  judge model, limits, price-per-token table); .gitignore (.venv, .env,
+  node_modules); git init.
+- Done check: `python -c "import fastapi, psycopg, pgvector, mcp"` works
+  inside the venv.
+- Notes / why: done 2026-12-26. Built folder layout with empty
+  placeholder files, .venv (3.12.16), requirements.txt (direct deps
+  pinned), .env.example, .gitignore, git repo on main. Why: fix layout
+  and versions now, later phases only add code. Added httpx (call Ollama),
+  python-dotenv, pypdf, pyyaml, pytest.
+  Tricky / open:
+  - mcp installed as 2.4.1. Major version 2 may differ from 1.x examples;
+    check its docs in Phase 7.
+  - FALLBACK_MODEL=llama3.1:8b (only other chat model pulled). It is also
+    the judge; revisit in Phase 6.
+  - Price table is a Nova Lite guess, not confirmed.
+  - Before Phase 2: copy .env.example to .env and set the DB password.
+
+## Phase 2 — Database schema  [TODO]
+- db/schema.sql + migrate.py. CREATE EXTENSION IF NOT EXISTS vector.
+- Tables: policy_chunks (text, heading, source, tenant default 'shared',
+  embedding vector(768), tsv tsvector), customers, cards (with
+  bank/tenant), transactions, cases, conversations (saved loop state),
+  approvals, audit_log, request_log (tokens, est. cost, latency, tools
+  used, needs_review).
+- HNSW index on embedding (cosine), GIN index on tsv.
+- Done check: migrate.py runs twice without error; tables listed.
+- Notes / why:
+
+## Phase 3 — Synthetic data  [TODO]
+- db/seed.py: about 20 customers, 30 cards, 500 transactions, 10 open
+  tickets (T-1001 to T-1010). Edge cases: frozen card, card from another
+  bank, charge older than 60 days, duplicate charge.
+- Done check: row counts printed; reruns cleanly.
+- Notes / why:
+
+## Phase 4 — Ingestion  [TODO]
+- ingestion/ingest.py: read the 4 PDFs, strip browser junk (menus,
+  headers, footers, page numbers, URLs), chunk by structure (~400
+  tokens, small overlap, heading prepended), embed with
+  "search_document: " prefix, delete old chunks for a doc + insert new
+  in one transaction. Policy chunks are tenant 'shared'.
+- Done check: chunk count per doc printed (expect about 30–60 total);
+  3 random chunks printed to eyeball, no menu or footer text in them.
+- Notes / why:
+
+## Phase 5 — Retrieval  [TODO]
+- retrieval/search.py: search_policy(query, tenant, role). Filter to
+  tenant = 'shared' or the caller's tenant. Embed with "search_query: "
+  prefix. Vector top 20 + full-text top 20, merged with reciprocal rank
+  fusion, top 5 returned with source and heading.
+- Done check: "Reg E reporting deadline" returns the 60-day chunk from
+  reg-e-1005-6 in top 5.
+- Notes / why:
+
+## Phase 6 — Model interface  [TODO]
+- models/interface.py: chat(messages, tools) -> reply. Ollama backend,
+  model name and fallback model from config. Records tokens, estimated
+  cost from the .env price table, latency. Timeout 30s, one retry.
+- Done check: simple prompt works; changing the model in .env works
+  with no code change; estimated cost printed.
+- Notes / why:
+
+## Phase 7 — Agent core + read-only tools  [TODO]
+- agent/loop.py: MAX_STEPS 8, MAX_COST $0.05. Tool allowlist, pydantic
+  argument checks, tenant/role injected from the request.
+- mcp_server over stdio: get_transactions, get_card_status,
+  draft_customer_reply. search_policy wired as a tool too.
+- Tool errors go back to the LLM as hints; needs_review set by code if
+  any tool failed.
+- Another bank's card: stop task, write security event to audit_log.
+- Test from a small CLI script (API comes in phase 9).
+- Done check: "investigate ticket T-1001" calls tools and returns a
+  summary; other-bank ticket stops with a security event.
+- Notes / why:
+
+## Phase 8 — Approvals  [TODO]
+- open_dispute_case and escalate pause the loop; state saved to
+  conversations; approve/reject functions; audit_log entry; loop
+  resumes from saved state. Tested from the CLI script.
+- Done check: pause → approve → resume works; reject is logged.
+- Notes / why:
+
+## Phase 9 — Guardrails + API  [TODO]
+- auth.py: X-User and X-Role headers; only lead can approve/reject.
+- Input: mask card numbers, length limit, topic allowlist (deny by
+  default). Output: tier 1 cosine check (start 0.75), tier 2 LLM check
+  if below, always mask card numbers. Fail closed.
+- api/main.py: chat endpoint with SSE streaming, approvals endpoints,
+  cost endpoint; one request_log row per request. CORS allows the
+  console's local address.
+- Done check: injection sample blocked; "card stolen, account drained"
+  allowed; streaming works with curl; agent role can't approve.
+- Notes / why:
+
+## Phase 10 — Console  [TODO]
+- React + TS (Vite): chat with streaming, approvals inbox (lead view),
+  simple cost table from request_log. Role picker for the fake login.
+- Done check: full flow in the browser, ask → tools → approve → resume.
+- Notes / why:
+
+## Phase 11 — Evals  [TODO]
+- evals/golden/golden.yaml: 10 questions to start, including 5
+  phrasings of the Reg E deadline (one with 30 days baked in, must_pass).
+- evals/test_evals.py: calls the running API (start it first), checks
+  must-contain and must-not-say, judge (llama3.1:8b) for the rest,
+  prints pass rate; fails if any must_pass fails.
+- Done check: pytest prints pass rate and per-question results.
+- Notes / why:
+
+## How to run it after phase 11
+1. `colima start`, then `docker start disputedesk-db`
+2. Ollama runs as a service already.
+3. Start the API (command written into this file in phase 9).
+4. Start the console (command written into this file in phase 10).
+5. Open the console in the browser.

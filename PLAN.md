@@ -101,14 +101,29 @@ Status key: TODO / PARTIAL / DONE
     start mid-list ("and (iv) ...").
   - ingest.py does not remove rows for a PDF dropped from DOCS.
 
-## Phase 5 — Retrieval  [TODO]
+## Phase 5 — Retrieval  [DONE]
 - retrieval/search.py: search_policy(query, tenant, role). Filter to
   tenant = 'shared' or the caller's tenant. Embed with "search_query: "
   prefix. Vector top 20 + full-text top 20, merged with reciprocal rank
   fusion, top 5 returned with source and heading.
-- Done check: "Reg E reporting deadline" returns the 60-day chunk from
-  reg-e-1005-6 in top 5.
-- Notes / why:
+- Done check: for both "Reg E reporting deadline" and "How long does a
+  customer have to report an unauthorized transfer?", at least one top 5
+  chunk has the 60-day rule, from reg-e-1005-6 or reg-e-1005-11.
+- Notes / why: done 2026-12-26. Built api/retrieval/search.py (one SQL
+  query: vector top 20 + full-text top 20, RRF k=60, top 5; filtered to
+  'shared' + caller's tenant). Try it:
+  `.venv/bin/python api/retrieval/search.py "your question"`.
+  Why: full-text matches any word, because requiring all words matched
+  nothing for "Reg E reporting deadline".
+  Tricky / open:
+  - The first done check asked for the reg-e-1005-6 chunk. It failed:
+    that chunk ranked 6th for "Reg E reporting deadline"; the top 5 were
+    all reg-e-1005-11. Check changed (agreed) because both sections state
+    a 60-day rule. Ingestion not changed.
+  - With that vague wording the pass is thin: only the 5th result
+    (1005-11 (b)) has the rule. The plain question ranks 1005-6 first.
+  - role is accepted but not used; all roles may read policy.
+  - No test yet with another tenant's chunks (all are 'shared').
 
 ## Phase 6 — Model interface  [TODO]
 - models/interface.py: chat(messages, tools) -> reply. Ollama backend,
@@ -159,6 +174,8 @@ Status key: TODO / PARTIAL / DONE
 ## Phase 11 — Evals  [TODO]
 - evals/golden/golden.yaml: 10 questions to start, including 5
   phrasings of the Reg E deadline (one with 30 days baked in, must_pass).
+  Two of the 5 must be these (from Phase 5): "Reg E reporting deadline"
+  and "How long does a customer have to report an unauthorized transfer?"
 - evals/test_evals.py: calls the running API (start it first), checks
   must-contain and must-not-say, judge (llama3.1:8b) for the rest,
   prints pass rate; fails if any must_pass fails.

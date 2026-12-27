@@ -2,7 +2,9 @@
 
 Safety lives here, not in the prompt: allowlist, argument checks, tenant from
 the request, step and cost limits, needs_review, the other-bank stop, and the
-pause for team-lead approval.
+pause for team-lead approval. A tool that needs approval is on the allowlist
+only when the request carries the flag for it, which the agent sets with a
+button. No message, ticket or customer text can set it.
 """
 
 import asyncio
@@ -30,15 +32,14 @@ Gather facts with tools before you answer. For any question about rules or
 deadlines, call search_policy first, even with no ticket. For a ticket: look at the card's
 status and transactions, then search policy. Never guess facts or rules. Cite
 the policy source file for every rule you state. You cannot refund or send
-anything. open_dispute_case and escalate ask a team lead for approval. Call one
-only if the user's message asks to open a case or to escalate. If the user asks
-you to investigate, do not call them: suggest the step in words. Finish with a short summary and a suggested
-next step for the human agent.
+anything. open_dispute_case and escalate ask a team lead for approval. You only
+have one of them when the agent pressed its button. Otherwise suggest the step in
+words. Finish with a short summary and a suggested next step for the human agent.
 The 60-day reporting window starts at the statement date, not the charge date.
 get_transactions gives report_by and report_window for each charge. Use them
 as given. Never work out a deadline yourself."""
 
-TYPED_CALL = re.compile(r'<tool_call>|"name"\s*:\s*"(?:{0})"|\b(?:{0})\s*\('.format(
+TYPED_CALL = re.compile(r'<tool_call>|"name"\s*:\s*"(?:{0})"|\b(?:{0})\('.format(
     "|".join(tools.ALLOWLIST)))
 
 SECURITY_STOP = ("Task stopped: this involves a card that does not belong to your "
@@ -57,6 +58,7 @@ class Result:
     needs_review: bool = False
     security_event: bool = False
     tools_used: list = field(default_factory=list)
+    blocked: list = field(default_factory=list)  # approval tools this request may not use
     tool_errors: list = field(default_factory=list)
     steps: int = 0
     input_tokens: int = 0
@@ -100,6 +102,14 @@ def log_security_event(tenant, user, detail):
             "VALUES ('security_event', %s, %s, %s)",
             (tenant, user, Jsonb(detail)),
         )
+
+
+def log_refused_tool(tenant, user, detail):
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO audit_log (event, tenant, user_name, detail) "
+            "VALUES ('tool_refused', %s, %s, %s)",
+            (tenant, user, Jsonb(detail)))
 
 
 def check_tenant(data, tenant):
@@ -169,6 +179,7 @@ def pause(result, messages, calls, args, tenant, user, role):
     """Save the loop and ask for approval. calls[0] is the one that needs it."""
     name = calls[0]["function"]["name"]
     result.status = "waiting_approval"
+    result.blocked = sorted(tools.NEEDS_APPROVAL)  # one button press, one request
     with db() as conn:  # one transaction: conversation and approval, or neither
         if result.conversation_id is None:
             result.conversation_id = str(conn.execute(
@@ -210,9 +221,12 @@ async def tool_server(result):
         yield mcp
 
 
-async def run(question, tenant, user, role):
-    """Answer one question. tenant, user and role come from the request."""
-    result = Result()
+async def run(question, tenant, user, role, allow=None):
+    """Answer one question. tenant, user, role and allow come from the request.
+
+    allow is the one approval tool the agent asked for with a button, or None.
+    """
+    result = Result(blocked=sorted(tools.NEEDS_APPROVAL - {allow}))
     messages = [{"role": "system", "content": SYSTEM_PROMPT.format(today=date.today())}]
 
     # Tickets named in the question are loaded by code, not by the model.
@@ -226,6 +240,9 @@ async def run(question, tenant, user, role):
             return stop_for_security(result, tenant, user, error, ticket_id)
         messages.append({"role": "system", "content": "Ticket: " + json.dumps(ticket)})
         result.evidence.append({"source": "ticket", "data": ticket})
+    if allow in tools.NEEDS_APPROVAL:
+        messages.append({"role": "system",
+                         "content": f"The agent pressed the button for {allow}. Call it."})
     messages.append({"role": "user", "content": question})
 
     async with tool_server(result) as mcp:
@@ -241,6 +258,9 @@ async def run_calls(result, messages, calls, tenant, user, role, mcp):
         result.tools_used.append(name)
         progress.get()("tool", {"name": name if name in tools.ALLOWLIST else "unknown"})
         try:
+            if name in result.blocked:
+                log_refused_tool(tenant, user, {"tool": name, "args": args})
+                raise PermissionError("the agent did not ask for this. Suggest it in words")
             if name in tools.NEEDS_APPROVAL:
                 checked = check_args(name, args)
                 check_request(name, checked, tenant)
@@ -279,7 +299,8 @@ async def steps(result, messages, tenant, user, role, mcp):
     while result.steps < max_steps and result.cost_usd < max_cost:
         progress.get()("progress", {"text": "thinking"})
         try:
-            reply = await asyncio.to_thread(chat, messages, tools.definitions())
+            reply = await asyncio.to_thread(chat, messages,
+                                            tools.definitions(without=result.blocked))
         except ModelUnavailable:
             result.answer = "copilot unavailable"
             result.status, result.needs_review = "stopped", True
@@ -298,8 +319,12 @@ async def steps(result, messages, tenant, user, role, mcp):
 
         if not reply.tool_calls:
             result.answer = reply.content
-            # A tool call typed as text runs nothing. Flag it for a human.
-            if not reply.content.strip() or TYPED_CALL.search(reply.content):
+            # A tool call typed as text runs nothing. Refuse, log and flag it.
+            typed = TYPED_CALL.search(reply.content)
+            if typed:
+                name = next((n for n in tools.ALLOWLIST if n in typed.group()), "unknown")
+                log_refused_tool(tenant, user, {"tool": name, "typed_as_text": True})
+            if typed or not reply.content.strip():
                 result.needs_review = True
             return
 

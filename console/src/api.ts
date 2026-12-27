@@ -66,13 +66,17 @@ export async function request<T>(user: User, path: string, body?: object): Promi
   return (await send(user, path, body)).json();
 }
 
+/** The approval tools. A button sets one; typed text never does. */
+export type Allow = "escalate" | "open_dispute_case";
+
 /** POST /chat and call onEvent for each server-sent event. */
 export async function chat(
   user: User,
   message: string,
+  allow: Allow | null,
   onEvent: (event: string, data: any) => void,
 ) {
-  const response = await send(user, "/chat", { message });
+  const response = await send(user, "/chat", { message, allow });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let finished = false;

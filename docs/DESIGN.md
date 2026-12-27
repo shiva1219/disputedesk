@@ -74,6 +74,15 @@ Console → API (auth header) → input guardrails → agent core loop
    approve or reject. Replace with SSO later.
 8. **Approvals.** open_dispute_case and escalate pause the loop. State saved
    to Postgres, lead approves or rejects, decision audit-logged, loop resumes.
+   - **Only from a button** (added 2026-12-26). The model asked for approval on
+     "investigate ticket" although the prompt said not to. Now both tools are
+     off the allowlist unless the request has the flag `allow`, which the
+     console's Escalate and Open case buttons send. One press allows one tool
+     and one request. No message, ticket or customer text is read to decide.
+     A call without the flag, or a tool call typed as text, runs nothing and
+     is written to audit_log (tool_refused). Keyword matching was rejected:
+     pasted text could unlock a tool. The model still chooses whether to call
+     the tool, so a press can end with no request.
 9. **Security events.** If a tool returns a card from another bank or tenant,
    stop the task, log a security event in audit_log, tell the agent.
 10. **Failure handling.** Timeout 120s for local models, with one retry. Tool down: clear error

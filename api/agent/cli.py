@@ -1,6 +1,7 @@
 """Try the agent and the approvals.
 
 .venv/bin/python -m api.agent.cli "investigate ticket T-1001"
+.venv/bin/python -m api.agent.cli "escalate T-1001" --allow escalate
 .venv/bin/python -m api.agent.cli pending --role lead
 .venv/bin/python -m api.agent.cli approve 1 --role lead --user lead1
 .venv/bin/python -m api.agent.cli reject 1 --role lead --user lead1 --note "why"
@@ -34,6 +35,8 @@ def main():
     parser.add_argument("--role", default="agent", choices=["agent", "lead"])
     parser.add_argument("--user", default="cli")
     parser.add_argument("--note", default="")
+    parser.add_argument("--allow", choices=["escalate", "open_dispute_case"],
+                        help="same as the console's buttons")
     args = parser.parse_args()
     command = args.words[0] if args.words else ""
 
@@ -50,7 +53,7 @@ def main():
         else:
             question = " ".join(args.words) or "investigate ticket T-1001"
             print(f"Question: {question}\n")
-            show(asyncio.run(run(question, TENANT, args.user, args.role)))
+            show(asyncio.run(run(question, TENANT, args.user, args.role, args.allow)))
     except (PermissionError, LookupError) as error:
         raise SystemExit(f"Refused: {error}")
 

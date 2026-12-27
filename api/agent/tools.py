@@ -52,11 +52,12 @@ ALLOWLIST = {
 }
 
 
-def definitions():
+def definitions(without=()):
     """The allowlist in the shape Ollama expects."""
     return [
         {"type": "function",
          "function": {"name": name, "description": description,
                       "parameters": model.model_json_schema()}}
         for name, (model, description) in ALLOWLIST.items()
+        if name not in without
     ]

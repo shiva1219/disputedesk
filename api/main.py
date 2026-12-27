@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import time
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +42,8 @@ running = set()  # keeps agent tasks alive if the client goes away
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
+    # Set only by the console's buttons. Unlocks that one approval tool.
+    allow: Literal["escalate", "open_dispute_case"] | None = None
 
 
 class Decision(BaseModel):
@@ -114,7 +117,7 @@ def sse(event, data):
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
-async def answer(message, user, queue):
+async def answer(message, allow, user, queue):
     """Run one chat request and put its events on the queue. None ends it."""
     started = time.monotonic()
     result = checked = None
@@ -127,7 +130,7 @@ async def answer(message, user, queue):
             queue.put_nowait(("done", {"status": "blocked"}))
             return
         loop.progress.set(lambda kind, data: queue.put_nowait((kind, data)))
-        result = await loop.run(question, user.tenant, user.name, user.role)
+        result = await loop.run(question, user.tenant, user.name, user.role, allow)
         queue.put_nowait(("progress", {"text": "checking the answer"}))
         checked = await guard(result)
         log_request(user, started, result, checked)
@@ -148,7 +151,7 @@ async def answer(message, user, queue):
 @app.post("/chat")
 async def chat(body: ChatRequest, user: User = Depends(current_user)):
     queue = asyncio.Queue()
-    task = asyncio.create_task(answer(body.message, user, queue))
+    task = asyncio.create_task(answer(body.message, body.allow, user, queue))
     running.add(task)
     task.add_done_callback(running.discard)
 

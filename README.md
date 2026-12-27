@@ -40,6 +40,10 @@ flowchart LR
 
 Layers, failure behaviour and a request sequence: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+There is also an animated replay of five requests, including an injection attempt, another bank's card and an approval: [docs/flow.html](docs/flow.html). Download the repository and open the file in a browser.
+
+![Request flow replay](docs/images/flow.png)
+
 ## Key decisions
 
 The full reasoning is in [docs/DESIGN.md](docs/DESIGN.md).
